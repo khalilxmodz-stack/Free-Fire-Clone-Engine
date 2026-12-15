@@ -348,10 +348,10 @@ void GameRuntime::Impl::Touch(int action,int id,float x,float y) {
             firePointer=id; fireHeld=true;
         } else if(x>0.78f && y>0.42f && y<=0.68f) {
             jumpRequested=true;
-        } else if(x>0.42f && lookPointer<0) {
-            lookPointer=id; lastLookX=x; lastLookY=y;
         } else if(x>0.60f && x<0.78f && y>0.70f) {
             Reload();
+        } else if(x>0.42f && lookPointer<0) {
+            lookPointer=id; lastLookX=x; lastLookY=y;
         }
     } else if(action==2) {
         if(id==leftPointer) {
@@ -434,7 +434,9 @@ std::string GameRuntime::HudState() const {
     std::snprintf(text,sizeof(text),"ALIVE %d|KILLS %d|%02d/30|HP %d|ZONE %.0f",
         impl_->AliveCount(),impl_->kills,impl_->ammo,static_cast<int>(std::max(0.0f,impl_->health)),impl_->zone.Radius());
     if(impl_->gameOver) {
-        std::snprintf(text,sizeof(text),"%s|%s",impl_->health>0?"VICTORY":"ELIMINATED",text);
+        char status[128]{};
+        std::snprintf(status,sizeof(status),"%s|%s",impl_->health>0?"VICTORY":"ELIMINATED",text);
+        std::snprintf(text,sizeof(text),"%s",status);
     }
     return text;
 }
