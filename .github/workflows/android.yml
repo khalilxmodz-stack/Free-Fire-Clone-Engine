@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Inspect uploaded Blender archive
+        run: python3 tools/inspect_archive.py FREEFIRECLONE.zip
       - name: Configure native tests
         run: cmake -S app/src/main/cpp -B build/host -DCMAKE_BUILD_TYPE=Release
       - name: Build native tests
