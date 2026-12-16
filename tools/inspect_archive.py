@@ -24,14 +24,26 @@ with zipfile.ZipFile(archive) as zf:
     for item in records:
         print(f"  {item['extension'] or '<none>':8} {item['size']:>10,}  {item['path']}")
 
-    print("=== MODEL FILE HEADERS ===")
+    print("=== OBJ SEMANTIC SUMMARY ===")
     for item in records:
-        if item["extension"] == ".obj":
-            print(f"--- {item['path']} ---")
-            raw = zf.read(item["path"]).decode("utf-8", errors="replace")
-            lines = [line.strip() for line in raw.splitlines() if line.strip()]
-            for line in lines[:35]:
-                print(line[:240])
+        if item["extension"] != ".obj":
+            continue
+        raw = zf.read(item["path"]).decode("utf-8", errors="replace")
+        lines = [line.strip() for line in raw.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+        counts = {tag: sum(line.startswith(tag + " ") for line in lines)
+                  for tag in ("v", "vt", "vn", "f")}
+        mtllib = [line[7:].strip() for line in lines if line.startswith("mtllib ")]
+        materials = sorted({line[7:].strip() for line in lines if line.startswith("usemtl ")})
+        groups = sorted({line[2:].strip() for line in lines if line.startswith("g ")})
+        objects = sorted({line[2:].strip() for line in lines if line.startswith("o ")})
+        face_sample = next((line for line in lines if line.startswith("f ")), "")
+        print(f"--- {item['path']} ---")
+        print("counts:", counts)
+        print("mtllib:", mtllib)
+        print("usemtl:", materials)
+        print("groups:", groups[:30])
+        print("objects:", objects[:20])
+        print("first face:", face_sample[:240])
 
     print("=== GLTF SCENE STRUCTURE ===")
     for item in records:
