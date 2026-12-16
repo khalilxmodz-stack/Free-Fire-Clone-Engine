@@ -1,0 +1,21 @@
+# Generated because the source archive did not include its referenced MTL file.
+newmtl mat0
+Kd 1 1 1
+map_Kd player_textures/tex_0099_0out.png
+
+newmtl mat0.001
+Kd 1 1 1
+map_Kd player_textures/tex_0108_0out.png
+
+newmtl Material.001
+Kd 1 1 1
+map_Kd player_textures/tex_0117_0out.png
+
+newmtl mat0.003
+Kd 1 1 1
+map_Kd player_textures/tex_0126_0out.png
+
+newmtl Material.003
+Kd 1 1 1
+map_Kd player_textures/tex_0135_0out.png
+

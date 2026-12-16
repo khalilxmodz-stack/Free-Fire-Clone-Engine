@@ -1,0 +1,67 @@
+{
+  "source_archive": "FREEFIRECLONE.zip",
+  "assets": {
+    "ui/loading_background.jpeg": {
+      "source": "FREEFIRECLONE/loading_background.jpeg",
+      "role": "UI artwork"
+    },
+    "ui/lobby_background.png": {
+      "source": "FREEFIRECLONE/lobby_background.png",
+      "role": "UI artwork"
+    },
+    "ui/logo_kixStudio_whenstartgame.png": {
+      "source": "FREEFIRECLONE/logo_kixStudio_whenstartgame.png",
+      "role": "UI artwork"
+    },
+    "models/player.obj": {
+      "source": "FREEFIRECLONE/white444_char/FREE FIRE NEW BUNNY BUNDLE 3D MODEL BY FFXAN.obj",
+      "role": "player character",
+      "materials": [
+        "mat0",
+        "mat0.001",
+        "Material.001",
+        "mat0.003",
+        "Material.003"
+      ]
+    },
+    "models/ak47.obj": {
+      "source": "FREEFIRECLONE/free-fire-ak47/source/untitled.obj",
+      "role": "AK47 weapon",
+      "materials": [
+        "mat0.068"
+      ]
+    },
+    "models/gloo_wall.obj": {
+      "source": "FREEFIRECLONE/gloowall/GLOO WALL.obj",
+      "role": "Gloo Wall deployable",
+      "materials": [
+        "gloo_wall"
+      ]
+    },
+    "models/map.obj": {
+      "source": "FREEFIRECLONE/barmuda_map/scene.gltf",
+      "role": "Bermuda map converted from glTF",
+      "parts": 7,
+      "triangles": 23389
+    },
+    "models/player_textures": {
+      "source": [
+        "FREEFIRECLONE/white444_char/textures/tex_0099_0out.png",
+        "FREEFIRECLONE/white444_char/textures/tex_0108_0out.png",
+        "FREEFIRECLONE/white444_char/textures/tex_0117_0out.png",
+        "FREEFIRECLONE/white444_char/textures/tex_0126_0out.png",
+        "FREEFIRECLONE/white444_char/textures/tex_0135_0out.png"
+      ],
+      "role": "character material textures, ordered by OBJ material slots"
+    },
+    "models/textures": {
+      "source": [
+        "FREEFIRECLONE/free-fire-ak47/textures/AK47.png",
+        "FREEFIRECLONE/gloowall/glowaal_texture_skin.png",
+        "FREEFIRECLONE/barmuda_map/textures/material_0_baseColor.png",
+        "FREEFIRECLONE/barmuda_map/textures/Material_001_baseColor.png"
+      ],
+      "role": "AK47, Gloo Wall and Bermuda textures"
+    }
+  }
+}

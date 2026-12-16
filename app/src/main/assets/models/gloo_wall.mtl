@@ -1,0 +1,5 @@
+# Generated because the source archive did not include its referenced MTL file.
+newmtl gloo_wall
+Kd 1 1 1
+map_Kd textures/gloowall_texture_skin.png
+

@@ -1,0 +1,21 @@
+# Bermuda glTF materials converted for the native renderer.
+newmtl gltf_0_material_0
+Kd 1 1 1
+map_Kd textures/material_0_baseColor.png
+
+newmtl gltf_1_Material_001
+Kd 1 1 1
+map_Kd textures/Material_001_baseColor.png
+
+newmtl gltf_2_Material_003
+Kd 1 1 1
+map_Kd textures/material_0_baseColor.png
+
+newmtl gltf_3_Material_002
+Kd 1 1 1
+map_Kd textures/material_0_baseColor.png
+
+newmtl gltf_4_Material_004
+Kd 1 1 1
+map_Kd textures/Material_001_baseColor.png
+

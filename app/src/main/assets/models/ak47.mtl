@@ -1,0 +1,5 @@
+# Generated because the source archive did not include its referenced MTL file.
+newmtl mat0.068
+Kd 1 1 1
+map_Kd textures/AK47.png
+
