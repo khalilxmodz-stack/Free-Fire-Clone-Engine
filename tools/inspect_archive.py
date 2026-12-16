@@ -6,57 +6,62 @@ import zipfile
 from pathlib import Path
 
 archive = Path(sys.argv[1] if len(sys.argv) > 1 else "FREEFIRECLONE.zip")
-if not archive.is_file():
-    raise SystemExit(f"Asset archive not found: {archive}")
-if not zipfile.is_zipfile(archive):
-    raise SystemExit(f"Invalid ZIP archive: {archive}")
+if not archive.is_file() or not zipfile.is_zipfile(archive):
+    raise SystemExit(f"Missing or invalid ZIP archive: {archive}")
 
 records = []
-extensions = {}
 with zipfile.ZipFile(archive) as zf:
     for info in sorted(zf.infolist(), key=lambda x: x.filename.lower()):
         if info.is_dir():
             continue
         name = info.filename.replace("\\", "/")
         suffix = Path(name).suffix.lower()
-        extensions[suffix or "<no extension>"] = extensions.get(suffix or "<no extension>", 0) + 1
-        low = name.lower()
-        role = "other"
-        if suffix == ".obj":
-            if any(k in low for k in ("player", "character", "hero", "soldier", "avatar", "body")):
-                role = "player model candidate"
-            elif any(k in low for k in ("map", "island", "terrain", "world", "level", "scene")):
-                role = "map model candidate"
-            else:
-                role = "unclassified OBJ model"
-        elif suffix == ".mtl":
-            role = "material library"
-        elif suffix in (".png", ".jpg", ".jpeg", ".webp", ".tga", ".bmp"):
-            if any(k in low for k in ("ui", "button", "hud", "icon", "crosshair", "logo")):
-                role = "UI image"
-            elif any(k in low for k in ("map", "terrain", "ground", "grass", "rock", "tree", "wood", "wall", "building")):
-                role = "environment texture candidate"
-            elif any(k in low for k in ("player", "character", "body", "skin", "cloth")):
-                role = "character texture candidate"
-            else:
-                role = "texture/image"
-        records.append({
-            "path": name,
-            "size": info.file_size,
-            "compressed_size": info.compress_size,
-            "extension": suffix,
-            "suggested_role": role,
-        })
+        records.append({"path": name, "size": info.file_size, "extension": suffix})
 
-print("=== FREEFIRECLONE ZIP INVENTORY ===")
-print(f"Archive: {archive} ({archive.stat().st_size:,} bytes)")
-print(f"Files: {len(records)}")
-print("Extensions:")
-for ext, count in sorted(extensions.items()):
-    print(f"  {ext}: {count}")
-print("Asset files:")
-for item in records:
-    print(f"  [{item['suggested_role']}] {item['path']} ({item['size']:,} bytes)")
+    print("=== ASSET INVENTORY ===")
+    print(f"Archive: {archive} ({archive.stat().st_size:,} bytes)")
+    print(f"Files: {len(records)}")
+    for item in records:
+        print(f"  {item['extension'] or '<none>':8} {item['size']:>10,}  {item['path']}")
+
+    print("=== MODEL FILE HEADERS ===")
+    for item in records:
+        if item["extension"] == ".obj":
+            print(f"--- {item['path']} ---")
+            raw = zf.read(item["path"]).decode("utf-8", errors="replace")
+            lines = [line.strip() for line in raw.splitlines() if line.strip()]
+            for line in lines[:35]:
+                print(line[:240])
+
+    print("=== GLTF SCENE STRUCTURE ===")
+    for item in records:
+        if item["extension"] == ".gltf":
+            gltf = json.loads(zf.read(item["path"]).decode("utf-8"))
+            print(f"--- {item['path']} ---")
+            print("asset:", gltf.get("asset"))
+            print("scene:", gltf.get("scene"), "scenes:", gltf.get("scenes"))
+            for i, mesh in enumerate(gltf.get("meshes", [])):
+                for pi, primitive in enumerate(mesh.get("primitives", [])):
+                    print("mesh", i, mesh.get("name"), "primitive", pi,
+                          "attributes", primitive.get("attributes"),
+                          "indices", primitive.get("indices"),
+                          "material", primitive.get("material"),
+                          "mode", primitive.get("mode", 4))
+            for i, node in enumerate(gltf.get("nodes", [])):
+                print("node", i, node.get("name"), "mesh", node.get("mesh"),
+                      "children", node.get("children"),
+                      "translation", node.get("translation"),
+                      "rotation", node.get("rotation"),
+                      "scale", node.get("scale"),
+                      "matrix", node.get("matrix"))
+            for i, material in enumerate(gltf.get("materials", [])):
+                print("material", i, material.get("name"),
+                      "pbr", material.get("pbrMetallicRoughness"))
+            print("images:", gltf.get("images"))
+            print("buffers:", gltf.get("buffers"))
+            print("bufferViews:", len(gltf.get("bufferViews", [])),
+                  "accessors:", len(gltf.get("accessors", [])))
+
 Path("asset_inventory.json").write_text(
     json.dumps(records, indent=2, ensure_ascii=False), encoding="utf-8"
 )
