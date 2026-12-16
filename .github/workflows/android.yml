@@ -6,17 +6,21 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   host-tests:
-    name: Native rules tests
+    name: Native rules and asset tests
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Inspect uploaded Blender archive
+      - name: Inspect uploaded archive
         run: python3 tools/inspect_archive.py FREEFIRECLONE.zip
+      - name: Import supplied models and images
+        run: python3 tools/import_assets.py FREEFIRECLONE.zip
+      - name: Validate model materials and textures
+        run: python3 tools/verify_assets.py
       - name: Configure native tests
         run: cmake -S app/src/main/cpp -B build/host -DCMAKE_BUILD_TYPE=Release
       - name: Build native tests
@@ -32,6 +36,21 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Import models, textures and UI assets
+        run: python3 tools/import_assets.py FREEFIRECLONE.zip
+      - name: Validate imported assets
+        run: python3 tools/verify_assets.py
+      - name: Save imported assets to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/assets docs/ASSET_CREDITS.md
+          if ! git diff --cached --quiet; then
+            git commit -m "Import Bunny character, Bermuda map, AK47 and Gloo Wall assets"
+            git push origin HEAD:main
+          else
+            echo "Imported assets already match the repository."
+          fi
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -46,7 +65,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Build debug APK
+      - name: Build debug APK for both ABIs
         run: gradle --no-daemon --stacktrace assembleDebug
       - name: Publish APK artifact
         uses: actions/upload-artifact@v4
