@@ -4,18 +4,23 @@ The CI importer extracts FREEFIRECLONE.zip before packaging the Android app. Do 
 
 ## Imported runtime models
 
-- models/player.obj + models/player.mtl — Bunny character, five supplied material images in models/player_textures/.
-- models/map.obj + models/map.mtl — Bermuda scene converted from the supplied glTF, with original UVs, node transforms, material slots and two base-colour images.
-- models/ak47.obj + models/ak47.mtl — AK47 weapon and its supplied texture.
-- models/gloo_wall.obj + models/gloo_wall.mtl — deployable Gloo Wall and its supplied texture.
+- models/player.obj + models/player.mtl — Bunny character, five separated mesh objects, five supplied material images in models/player_textures/.
+- models/map.obj + models/map.mtl — Bermuda scene converted from glTF, with original node transforms, UVs, material sections and two base-colour textures.
+- models/ak47.obj + models/ak47.mtl — AK47 weapon model and supplied texture.
+- models/gloo_wall.obj + models/gloo_wall.mtl — deployable Gloo Wall model and supplied texture.
 
 ## Texture loading
 
-The native OBJ loader reads position, UV and normal indices and resolves MTL map_Kd paths relative to each OBJ. OpenGL ES uploads PNG/JPEG textures through stb_image. If a model or material is not found, the game falls back to a simple placeholder.
+The native OBJ loader reads position, UV and normal indices and resolves MTL map_Kd paths relative to each OBJ. OpenGL ES uploads PNG/JPEG textures through stb_image. If a model or material is not found, the game displays a fallback.
 
-## Coordinate conventions
+## World scale and movement
 
-- Keep the character feet close to local Y=0. At runtime the character height is normalized to 1.8 world units.
-- The map is centered horizontally and its largest X/Z dimension is normalized to about 90 world units.
-- Static map object names are retained by the map converter. The current physics prototype uses object bounds for building/rock/bridge blocking and a sampled height grid from terrain/road triangles.
-- asset_catalog.json records all imported source paths and in-game roles.
+- The converted Bermuda map's largest horizontal dimension is normalized to approximately 320 world units.
+- The playable world bounds are approximately -148 to +148 on X/Z.
+- The character is normalized to approximately 1.48 world units tall and centered horizontally with feet at Y=0.
+- The camera follows farther back to keep the island and the smaller character in proportion.
+- Terrain height is sampled from the imported Terrain and Road triangles over a 224 × 224 grid.
+- Static groups named Building, RockWall and Stone_Bridge are used for approximate blocking bounds.
+- The character's separated OBJ parts receive procedural walk/run swing and body bob. This is not skeletal animation; the supplied OBJ has no armature.
+
+asset_catalog.json records all imported source paths and in-game roles.

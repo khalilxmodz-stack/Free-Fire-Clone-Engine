@@ -8,8 +8,8 @@ This is an evolving prototype, not a finished or exact reproduction of Free Fire
 
 The build imports assets from FREEFIRECLONE.zip automatically:
 
-- Bunny character — OBJ with UV coordinates, five material slots and supplied character textures.
-- Bermuda map — supplied glTF scene converted to OBJ/MTL while preserving node transforms, positions, normals, UVs and texture references.
+- Bunny character — OBJ with five separated mesh objects, UVs, five material slots and supplied character textures.
+- Bermuda map — supplied glTF scene converted to OBJ/MTL, retaining node transforms, positions, normals, UVs and material texture references.
 - AK47 — OBJ weapon model and its texture, attached to the third-person player.
 - Gloo Wall — OBJ deployable model and texture, with a limited placement count.
 - UI art — loading background, lobby background and Kix Studio logo.
@@ -18,26 +18,29 @@ The importer writes app/src/main/assets/asset_catalog.json and docs/ASSET_CREDIT
 
 ## Current gameplay systems
 
-- Third-person follow camera with drag-to-look.
-- On-screen joystick, fire, jump, reload, sprint and crouch controls.
-- C++ movement acceleration, friction, gravity, jumping and terrain height sampling.
-- Collision checks against imported map object bounds and placed Gloo Walls.
-- Six offline bots with pursuit and close/ranged damage behaviours.
+- Bermuda world scaled to approximately 320 world units; player character normalized to approximately 1.48 world units tall.
+- Third-person follow camera with drag-to-look and wider map framing.
+- On-screen joystick, fire, jump, reload, sprint, crouch and Gloo Wall controls.
+- Procedural walk/run swing for separated character mesh parts, body bob and matching bot movement animation.
+- C++ acceleration, friction, gravity, approximately 1.2 m jump impulse, terrain-following movement and controlled landing.
+- Terrain height sampling from the imported terrain/road triangles, plus static building/rock/bridge bounds and Gloo Wall collision.
+- Six offline bots with pursuit, facing, movement animation and close/ranged attack behaviour.
 - AK47 hitscan firing prototype, recoil, magazine, reload, health and elimination tracking.
-- Shrinking safe-zone with damage outside the circle.
+- Floating damage numbers above hit enemies, a hit-marker response and elimination label.
+- Shrinking safe-zone scaled for the larger island.
 - Up to three deployable Gloo Walls.
-- OBJ/MTL loading with UVs and PNG/JPEG texture loading.
+- OBJ/MTL loading with positions, normals, UVs and PNG/JPEG textures through stb_image.
 
-Physics and AI are still approximate. Animation rig playback, detailed mesh collision, cover/pathfinding, weapon ballistics and full inventory/loot systems remain on the roadmap.
+The current movement and bot behaviour are gameplay approximations, not a claim of identical Free Fire physics. The Bunny model does not include a skeletal animation rig in the supplied OBJ, so the current movement animation is procedural mesh-part animation; a full armature/skin animation system is still a future improvement. Detailed triangle/capsule collision, cover navigation, projectile ballistics, loot and inventory remain on the roadmap.
 
 ## Build
 
 Install Android Studio / SDK, Java 17, CMake 3.22.1 and Android NDK 27.2.12479018.
 
 The automated GitHub Actions workflow:
-1. Imports the supplied ZIP and validates every model/material/texture reference.
+1. Imports the supplied ZIP and validates model, UV, material, texture and map-object references.
 2. Saves extracted runtime assets to main.
-3. Builds a debug APK containing ARMv7 and ARM64 native libraries.
+3. Runs native tests and builds a debug APK containing ARMv7 and ARM64 native libraries.
 4. Publishes the APK as a downloadable workflow artifact.
 
 For a local build, run:
@@ -56,14 +59,5 @@ APK output:
     cmake --build build/host --parallel
     ctest --test-dir build/host --output-on-failure
     python3 tools/verify_project.py
-
-## Open-source references
-
-The architecture draws on public examples and ideas without copying source code or proprietary assets:
-
-- Skylicht Engine — C++ engine architecture and Android/OpenGL ES support.
-- bgfx — cross-platform renderer design.
-- GamePlay — mobile game engine architecture.
-- stb_image — single-header image decoding, public domain or MIT.
 
 See docs/ROADMAP.md for upcoming systems and docs/ASSET_CREDITS.md for asset provenance.

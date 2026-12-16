@@ -56,9 +56,11 @@ struct Bot {
     float health{100.0f};
     float attackTimer{0.0f};
     float yaw{0.0f};
+    float walkBlend{0.0f};
     bool alive{true};
 };
 struct PlacedGloo { Vec3 position; float yaw{0.0f}; };
+struct DamagePopup { Vec3 position; int damage{0}; float life{0.95f}; bool elimination{false}; };
 
 const char* kVertexShader=R"SHADER(#version 300 es
 precision highp float;
@@ -265,18 +267,22 @@ struct GameRuntime::Impl {
     Vec3 player{0,0,0},velocity{0,0,0};
     float playerYaw{0},moveX{0},moveY{0},fireTimer{0},reloadTimer{0};
     float cameraPitch{0.12f},recoilPitch{0};
+    float animationClock{0.0f},walkBlend{0.0f},hitMarkerTimer{0.0f};
     float health{200.0f};
     int ammo{30},kills{0};
     bool grounded{true},fireHeld{false},jumpRequested{false},gameOver{false};
     bool sprintEnabled{false},crouching{false};
     int leftPointer{-1},lookPointer{-1},firePointer{-1};
     float leftStartX{0},leftStartY{0},lastLookX{0},lastLookY{0};
-    SafeZone zone{40.0f,12.0f,45.0f,0.16f};
+    SafeZone zone{130.0f,26.0f,60.0f,0.22f};
     std::vector<Bot> bots;
     std::vector<Aabb> colliders;
     std::vector<PlacedGloo> placedGloos;
+    std::vector<DamagePopup> damagePopups;
 
-    static constexpr int kTerrainResolution=112;
+    static constexpr float kMapWorldSize=320.0f;
+    static constexpr float kWorldHalfExtent=kMapWorldSize*0.5f;
+    static constexpr int kTerrainResolution=224;
     std::vector<float> terrainHeights;
     float mapScale{1.0f},mapCenterX{0},mapCenterZ{0},mapYOffset{0};
     bool hasTerrain{false};
@@ -288,6 +294,11 @@ struct GameRuntime::Impl {
     void DrawWorld();
     void DrawCharacter(const Vec3& p,float yaw,bool enemy);
     Mat4 CharacterTransform(const ModelData& data,const Vec3& p,float yaw,float targetHeight) const;
+    void DrawAnimatedCharacter(const Vec3& p,float yaw,bool enemy,float blend);
+    void DrawModelPart(const GpuMesh& mesh,const Mat4& model,const Vec4& color,const ModelObject& part);
+    Mat4 CharacterPartTransform(const ModelObject& part,const Vec3& p,float yaw,
+                                float targetHeight,float swing,float bob) const;
+    void UpdateDamagePopups(float dt);
     void BuildZoneLine();
     void BuildMapPhysics();
     void BuildTerrainGrid();
@@ -333,6 +344,74 @@ void GameRuntime::Impl::Draw(const GpuMesh& mesh,const Mat4& model,const Vec4& c
 void GameRuntime::Impl::DrawModel(const GpuMesh& mesh,const Mat4& model,const Vec4& color) {
     Draw(mesh,model,color);
 }
+void GameRuntime::Impl::DrawModelPart(const GpuMesh& mesh,const Mat4& model,
+                                      const Vec4& color,const ModelObject& part) {
+    if(!mesh.vao || part.vertexCount==0 || !program) return;
+    const Mat4 mvp=Multiply(viewProjection,model);
+    glUseProgram(program);
+    glUniformMatrix4fv(mvpLocation,1,GL_FALSE,mvp.v);
+    glUniformMatrix4fv(modelLocation,1,GL_FALSE,model.v);
+    glUniform4f(colorLocation,color.x,color.y,color.z,color.w);
+    glUniform3f(lightLocation,-0.35f,-1.0f,-0.25f);
+    glActiveTexture(GL_TEXTURE0);
+    glBindVertexArray(mesh.vao);
+    const GLint partStart=static_cast<GLint>(part.firstVertex);
+    const GLint partEnd=partStart+static_cast<GLint>(part.vertexCount);
+    for(const auto& section:mesh.sections) {
+        const GLint start=std::max(partStart,section.first);
+        const GLint end=std::min(partEnd,section.first+section.count);
+        if(end<=start) continue;
+        glUniform1i(hasTextureLocation,section.texture?1:0);
+        glBindTexture(GL_TEXTURE_2D,section.texture);
+        glDrawArrays(GL_TRIANGLES,start,end-start);
+    }
+    glBindTexture(GL_TEXTURE_2D,0);
+    glBindVertexArray(0);
+}
+Mat4 RotationX(float angle) {
+    Mat4 r=Mat4::Identity();
+    const float c=std::cos(angle),s=std::sin(angle);
+    r.v[5]=c; r.v[6]=s; r.v[9]=-s; r.v[10]=c;
+    return r;
+}
+Mat4 GameRuntime::Impl::CharacterPartTransform(const ModelObject& part,const Vec3& p,
+                                               float yaw,float targetHeight,
+                                               float swing,float bob) const {
+    const float h=std::max(0.001f,playerData.maximum.y-playerData.minimum.y);
+    const float scale=targetHeight/h;
+    const float cx=(playerData.minimum.x+playerData.maximum.x)*0.5f;
+    const float cz=(playerData.minimum.z+playerData.maximum.z)*0.5f;
+    const Vec3 pivot{
+        (part.minimum.x+part.maximum.x)*0.5f-cx,
+        part.maximum.y-playerData.minimum.y,
+        (part.minimum.z+part.maximum.z)*0.5f-cz};
+    const Mat4 pivotRotation=Multiply(Translation(pivot.x,pivot.y,pivot.z),
+        Multiply(RotationX(swing),Translation(-pivot.x,-pivot.y,-pivot.z)));
+    return Multiply(Translation(p.x,p.y+bob,p.z),
+        Multiply(RotationY(yaw),Multiply(Scaling(scale,scale,scale),
+        Multiply(pivotRotation,Translation(-cx,-playerData.minimum.y,-cz)))));
+}
+void GameRuntime::Impl::DrawAnimatedCharacter(const Vec3& p,float yaw,bool enemy,float blend) {
+    if(!playerMesh.vao || playerData.objects.empty()) {
+        DrawCharacter(p,yaw,enemy);
+        return;
+    }
+    const float phase=animationClock*8.5f+(enemy?0.9f:0.0f);
+    const float bob=std::fabs(std::sin(phase*2.0f))*0.045f*blend;
+    const Vec4 tint=enemy?Vec4{0.92f,0.78f,0.78f,1}:Vec4{1,1,1,1};
+    for(size_t i=0;i<playerData.objects.size();++i) {
+        const auto& part=playerData.objects[i];
+        const float partHeight=part.maximum.y-part.minimum.y;
+        const float partWidth=std::max(part.maximum.x-part.minimum.x,
+                                       part.maximum.z-part.minimum.z);
+        float swing=0.0f;
+        if(partHeight>0.34f && partWidth<0.42f) {
+            swing=std::sin(phase+(i%2==0?0.0f:kPi))*0.43f*blend;
+        }
+        const Mat4 model=CharacterPartTransform(part,p,yaw,1.48f,swing,bob);
+        DrawModelPart(playerMesh,model,tint,part);
+    }
+}
 void GameRuntime::Impl::DrawBox(const Vec3& p,const Vec3& size,const Vec4& color,float yaw) {
     Draw(cube,BoxTransform(p,size,yaw),color);
 }
@@ -347,7 +426,7 @@ Mat4 GameRuntime::Impl::CharacterTransform(const ModelData& data,const Vec3& p,f
 }
 void GameRuntime::Impl::DrawCharacter(const Vec3& p,float yaw,bool enemy) {
     if(playerMesh.vao) {
-        DrawModel(playerMesh,CharacterTransform(playerData,p,yaw,1.8f),
+        DrawModel(playerMesh,CharacterTransform(playerData,p,yaw,1.48f),
                   enemy?Vec4{0.92f,0.78f,0.78f,1}:Vec4{1,1,1,1});
         return;
     }
@@ -376,7 +455,7 @@ void GameRuntime::Impl::BuildMapPhysics() {
     const float sx=mapData.maximum.x-mapData.minimum.x;
     const float sz=mapData.maximum.z-mapData.minimum.z;
     const float extent=std::max(1.0f,std::max(sx,sz));
-    mapScale=90.0f/extent;
+    mapScale=kMapWorldSize/extent;
     mapCenterX=(mapData.minimum.x+mapData.maximum.x)*0.5f;
     mapCenterZ=(mapData.minimum.z+mapData.maximum.z)*0.5f;
     mapYOffset=-mapData.minimum.y*mapScale;
@@ -397,8 +476,8 @@ void GameRuntime::Impl::BuildMapPhysics() {
 }
 void GameRuntime::Impl::BuildTerrainGrid() {
     if(!mapData.valid || !hasTerrain) return;
-    constexpr float worldMin=-45.0f;
-    constexpr float worldSize=90.0f;
+    constexpr float worldMin=-kWorldHalfExtent;
+    constexpr float worldSize=kMapWorldSize;
     const float cell=worldSize/static_cast<float>(kTerrainResolution);
 
     for(const auto& object:mapData.objects) {
@@ -436,16 +515,30 @@ void GameRuntime::Impl::BuildTerrainGrid() {
 }
 float GameRuntime::Impl::GroundHeightAt(float x,float z) const {
     if(!hasTerrain || terrainHeights.empty()) return 0.0f;
-    const float gx=(x+45.0f)/90.0f*static_cast<float>(kTerrainResolution)-0.5f;
-    const float gz=(z+45.0f)/90.0f*static_cast<float>(kTerrainResolution)-0.5f;
-    const int ix=std::max(0,std::min(kTerrainResolution-1,static_cast<int>(std::round(gx))));
-    const int iz=std::max(0,std::min(kTerrainResolution-1,static_cast<int>(std::round(gz))));
-    const float height=terrainHeights[static_cast<size_t>(iz)*kTerrainResolution+ix];
-    return height<-9999.0f?0.0f:height;
+    const float gx=Clamp((x+kWorldHalfExtent)/kMapWorldSize*
+                         static_cast<float>(kTerrainResolution)-0.5f,
+                         0.0f,static_cast<float>(kTerrainResolution-1));
+    const float gz=Clamp((z+kWorldHalfExtent)/kMapWorldSize*
+                         static_cast<float>(kTerrainResolution)-0.5f,
+                         0.0f,static_cast<float>(kTerrainResolution-1));
+    const int x0=static_cast<int>(std::floor(gx)),z0=static_cast<int>(std::floor(gz));
+    const int x1=std::min(kTerrainResolution-1,x0+1),z1=std::min(kTerrainResolution-1,z0+1);
+    const float tx=gx-static_cast<float>(x0),tz=gz-static_cast<float>(z0);
+    const float values[4]={
+        terrainHeights[static_cast<size_t>(z0)*kTerrainResolution+x0],
+        terrainHeights[static_cast<size_t>(z0)*kTerrainResolution+x1],
+        terrainHeights[static_cast<size_t>(z1)*kTerrainResolution+x0],
+        terrainHeights[static_cast<size_t>(z1)*kTerrainResolution+x1]};
+    const float weights[4]={(1-tx)*(1-tz),tx*(1-tz),(1-tx)*tz,tx*tz};
+    float sum=0.0f,totalWeight=0.0f;
+    for(int i=0;i<4;++i) if(values[i]>-9999.0f) {
+        sum+=values[i]*weights[i]; totalWeight+=weights[i];
+    }
+    return totalWeight>0.0001f?sum/totalWeight:0.0f;
 }
 bool GameRuntime::Impl::IsBlocked(float x,float y,float z) const {
-    constexpr float radius=0.34f;
-    constexpr float capsuleHeight=1.72f;
+    constexpr float radius=0.30f;
+    constexpr float capsuleHeight=1.46f;
     auto overlaps=[&](const Aabb& box) {
         return x+radius>box.minX && x-radius<box.maxX &&
                y+capsuleHeight>box.minY && y<box.maxY &&
@@ -503,11 +596,12 @@ void GameRuntime::Impl::BuildZoneLine() {
 }
 void GameRuntime::Impl::SpawnBots() {
     bots.clear();
-    const Vec3 points[]={{12,0,7},{-16,0,-12},{20,0,-18},{-22,0,15},{3,0,23},{-28,0,-25}};
+    const Vec3 points[]={{70,0,40},{-88,0,-73},{100,0,-50},
+                         {-105,0,45},{22,0,112},{-112,0,-38}};
     for(const auto& p:points) {
         Vec3 spawn=p;
         spawn.y=GroundHeightAt(spawn.x,spawn.z);
-        bots.push_back({spawn,100.0f,1.0f,0.0f,true});
+        bots.push_back({spawn,100.0f,1.0f,0.0f,0.0f,true});
     }
 }
 int GameRuntime::Impl::AliveCount() const {
@@ -536,7 +630,7 @@ void GameRuntime::Impl::Fire() {
     const float moving=std::min(1.0f,std::sqrt(velocity.x*velocity.x+velocity.z*velocity.z)/6.0f);
     const float threshold=0.996f-moving*0.012f;
     int best=-1;
-    float bestDistance=85.0f;
+    float bestDistance=155.0f;
     const Vec3 origin=player+Vec3{0,crouching?1.05f:1.38f,0};
     for(size_t i=0;i<bots.size();++i) {
         if(!bots[i].alive) continue;
@@ -553,7 +647,12 @@ void GameRuntime::Impl::Fire() {
     if(best>=0) {
         const float damage=bestDistance<25.0f?34.0f:27.0f;
         bots[best].health-=damage;
-        if(bots[best].health<=0.0f) {
+        const bool eliminated=bots[best].health<=0.0f;
+        damagePopups.push_back({bots[best].position+Vec3{0,2.05f,0},
+                                static_cast<int>(std::round(damage)),0.95f,eliminated});
+        if(damagePopups.size()>12) damagePopups.erase(damagePopups.begin());
+        hitMarkerTimer=0.18f;
+        if(eliminated) {
             bots[best].alive=false;
             ++kills;
         }
@@ -572,19 +671,29 @@ bool GameRuntime::Impl::IsShotBlocked(const Vec3& start,const Vec3& end) const {
     }
     return false;
 }
+void GameRuntime::Impl::UpdateDamagePopups(float dt) {
+    for(auto& popup:damagePopups) {
+        popup.life-=dt;
+        popup.position.y+=0.62f*dt;
+    }
+    damagePopups.erase(std::remove_if(damagePopups.begin(),damagePopups.end(),
+        [](const DamagePopup& p){return p.life<=0.0f;}),damagePopups.end());
+}
 void GameRuntime::Impl::MovePlayer(float dt) {
     if(jumpRequested && grounded && !gameOver && !crouching) {
-        velocity.y=5.0f;
+        velocity.y=6.2f;
         grounded=false;
     }
     jumpRequested=false;
+
     const Vec3 forward{std::sin(playerYaw),0,-std::cos(playerYaw)};
     const Vec3 right{std::cos(playerYaw),0,std::sin(playerYaw)};
     Vec3 desired=right*moveX+forward*moveY;
     if(Length(desired)>1.0f) desired=Normalize(desired);
-    const float maxSpeed=crouching?1.8f:(sprintEnabled?6.1f:4.4f);
+
+    const float maxSpeed=crouching?1.65f:(sprintEnabled?6.8f:4.8f);
     const Vec3 target=desired*maxSpeed;
-    const float acceleration=grounded?19.0f:6.0f;
+    const float acceleration=grounded?22.0f:7.5f;
     velocity.x+=Clamp(target.x-velocity.x,-acceleration*dt,acceleration*dt);
     velocity.z+=Clamp(target.z-velocity.z,-acceleration*dt,acceleration*dt);
     if(Length(desired)<0.01f && grounded) {
@@ -596,27 +705,35 @@ void GameRuntime::Impl::MovePlayer(float dt) {
         velocity.z*=std::max(0.0f,1.0f-8.0f*dt);
     }
 
-    float nextX=Clamp(player.x+velocity.x*dt,-44.0f,44.0f);
-    const float groundCurrent=GroundHeightAt(nextX,player.z);
-    if(!IsBlocked(nextX,groundCurrent,player.z)) player.x=nextX;
+    const float bodyY=player.y;
+    float nextX=Clamp(player.x+velocity.x*dt,-148.0f,148.0f);
+    const float nextGroundX=GroundHeightAt(nextX,player.z);
+    const bool steepStepX=grounded && nextGroundX>player.y+0.55f;
+    if(!steepStepX && !IsBlocked(nextX,bodyY,player.z)) player.x=nextX;
     else velocity.x=0.0f;
 
-    float nextZ=Clamp(player.z+velocity.z*dt,-44.0f,44.0f);
-    const float groundNext=GroundHeightAt(player.x,nextZ);
-    if(!IsBlocked(player.x,groundNext,nextZ)) player.z=nextZ;
+    float nextZ=Clamp(player.z+velocity.z*dt,-148.0f,148.0f);
+    const float nextGroundZ=GroundHeightAt(player.x,nextZ);
+    const bool steepStepZ=grounded && nextGroundZ>player.y+0.55f;
+    if(!steepStepZ && !IsBlocked(player.x,bodyY,nextZ)) player.z=nextZ;
     else velocity.z=0.0f;
 
     const float ground=GroundHeightAt(player.x,player.z);
-    if(grounded && player.y-ground>0.08f) grounded=false;
-    if(ground>player.y && ground-player.y<=0.45f && grounded) player.y=ground;
-    if(!grounded) {
-        velocity.y-=14.0f*dt;
-        player.y+=velocity.y*dt;
+    if(grounded) {
+        if(ground<=player.y+0.55f && ground>=player.y-0.80f) {
+            player.y=ground;
+        } else if(player.y>ground+0.80f) {
+            grounded=false;
+        }
     }
-    if(player.y<=ground) {
-        player.y=ground;
-        velocity.y=0.0f;
-        grounded=true;
+    if(!grounded) {
+        velocity.y-=15.5f*dt;
+        player.y+=velocity.y*dt;
+        if(player.y<=ground) {
+            player.y=ground;
+            velocity.y=0.0f;
+            grounded=true;
+        }
     }
 }
 void GameRuntime::Impl::Update(float dt) {
@@ -628,6 +745,11 @@ void GameRuntime::Impl::Update(float dt) {
         reloadTimer-=dt;
         if(reloadTimer<=0.0f) { reloadTimer=0.0f; ammo=30; }
     }
+    animationClock+=dt;
+    const float horizontalSpeed=std::sqrt(velocity.x*velocity.x+velocity.z*velocity.z);
+    walkBlend+=Clamp((std::min(1.0f,horizontalSpeed/4.0f)-walkBlend)*dt*8.0f,-1.0f,1.0f);
+    hitMarkerTimer=std::max(0.0f,hitMarkerTimer-dt);
+    UpdateDamagePopups(dt);
     MovePlayer(dt);
     if(!zone.Contains(player.x,player.z))
         health-=zone.DamagePerSecond(player.x,player.z)*dt;
@@ -639,17 +761,19 @@ void GameRuntime::Impl::Update(float dt) {
         const float distance=Length(toward);
         bot.attackTimer-=dt;
         if(distance>0.001f) bot.yaw=std::atan2(toward.x,-toward.z);
-        if(distance>3.0f && distance<34.0f) {
+        const float botMoving=(distance>3.0f && distance<125.0f)?1.0f:0.0f;
+        bot.walkBlend+=Clamp((botMoving-bot.walkBlend)*dt*6.0f,-1.0f,1.0f);
+        if(distance>3.0f && distance<125.0f) {
             const Vec3 direction=Normalize(toward);
-            const float nx=bot.position.x+direction.x*1.15f*dt;
-            const float nz=bot.position.z+direction.z*1.15f*dt;
+            const float nx=bot.position.x+direction.x*2.0f*dt;
+            const float nz=bot.position.z+direction.z*2.0f*dt;
             if(!IsBlocked(nx,GroundHeightAt(nx,nz),nz)) {
                 bot.position.x=nx;
                 bot.position.z=nz;
             }
         }
         bot.position.y=GroundHeightAt(bot.position.x,bot.position.z);
-        if(distance<24.0f && bot.attackTimer<=0.0f) {
+        if(distance<38.0f && bot.attackTimer<=0.0f) {
             const Vec3 botEye=bot.position+Vec3{0,1.15f,0};
             const Vec3 playerEye=player+Vec3{0,crouching?0.95f:1.30f,0};
             if(!IsShotBlocked(botEye,playerEye))
@@ -718,15 +842,16 @@ void GameRuntime::Impl::Render() {
     const float pitch=cameraPitch+recoilPitch*0.35f;
     const Vec3 forward{std::sin(playerYaw)*std::cos(pitch),std::sin(pitch),
                        -std::cos(playerYaw)*std::cos(pitch)};
-    const Vec3 eye=player-forward*6.2f+Vec3{0,2.75f+(crouching?-0.35f:0.0f),0};
-    const Vec3 target=player+Vec3{0,crouching?0.95f:1.22f,0}+forward*0.65f;
-    const Mat4 projection=Perspective(Radians(61.0f),static_cast<float>(width)/std::max(1,height),0.1f,180.0f);
+    const Vec3 eye=player-forward*7.4f+Vec3{0,3.0f+(crouching?-0.42f:0.0f),0};
+    const Vec3 target=player+Vec3{0,crouching?0.86f:1.08f,0}+forward*0.75f;
+    const Mat4 projection=Perspective(Radians(58.0f),static_cast<float>(width)/std::max(1,height),0.1f,420.0f);
     const Mat4 view=LookAt(eye,target,{0,1,0});
     viewProjection=Multiply(projection,view);
 
     DrawWorld();
-    for(const auto& bot:bots) if(bot.alive) DrawCharacter(bot.position,bot.yaw,true);
-    DrawCharacter(player,playerYaw,false);
+    for(const auto& bot:bots) if(bot.alive)
+        DrawAnimatedCharacter(bot.position,bot.yaw,true,bot.walkBlend);
+    DrawAnimatedCharacter(player,playerYaw,false,walkBlend);
 
     if(weaponMesh.vao) {
         const Vec3 right{std::cos(playerYaw),0,std::sin(playerYaw)};
@@ -736,7 +861,7 @@ void GameRuntime::Impl::Render() {
         const float ey=weaponData.maximum.y-weaponData.minimum.y;
         const float ez=weaponData.maximum.z-weaponData.minimum.z;
         const float dimension=std::max(0.001f,std::max(ex,std::max(ey,ez)));
-        const float scale=0.92f/dimension;
+        const float scale=0.72f/dimension;
         const Vec3 center{(weaponData.minimum.x+weaponData.maximum.x)*0.5f,
                           (weaponData.minimum.y+weaponData.maximum.y)*0.5f,
                           (weaponData.minimum.z+weaponData.maximum.z)*0.5f};
@@ -822,7 +947,27 @@ std::string GameRuntime::HudState() const {
             impl_->health>0?"VICTORY":"ELIMINATED",text);
         std::snprintf(text,sizeof(text),"%s",status);
     }
-    return text;
+    std::string output=text;
+    for(const auto& popup:impl_->damagePopups) {
+        const float x=popup.position.x,y=popup.position.y,z=popup.position.z;
+        const float clipX=impl_->viewProjection.v[0]*x+impl_->viewProjection.v[4]*y+
+                         impl_->viewProjection.v[8]*z+impl_->viewProjection.v[12];
+        const float clipY=impl_->viewProjection.v[1]*x+impl_->viewProjection.v[5]*y+
+                         impl_->viewProjection.v[9]*z+impl_->viewProjection.v[13];
+        const float clipW=impl_->viewProjection.v[3]*x+impl_->viewProjection.v[7]*y+
+                         impl_->viewProjection.v[11]*z+impl_->viewProjection.v[15];
+        if(clipW<=0.05f) continue;
+        const float sx=(clipX/clipW+1.0f)*0.5f;
+        const float sy=(1.0f-clipY/clipW)*0.5f;
+        if(sx<0.02f || sx>0.98f || sy<0.05f || sy>0.95f) continue;
+        const int alpha=static_cast<int>(255.0f*Clamp(popup.life/0.95f,0.0f,1.0f));
+        char hit[96]{};
+        std::snprintf(hit,sizeof(hit),"|HIT,%d,%.4f,%.4f,%d,%d",
+                      popup.damage,sx,sy,alpha,popup.elimination?1:0);
+        output+=hit;
+    }
+    if(impl_->hitMarkerTimer>0.0f) output+="|HITMARK";
+    return output;
 }
 void GameRuntime::Shutdown() {
     if(!impl_ || !impl_->program) return;

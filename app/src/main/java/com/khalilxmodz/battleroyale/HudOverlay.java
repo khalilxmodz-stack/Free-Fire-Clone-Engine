@@ -90,8 +90,44 @@ public final class HudOverlay extends View {
 
         String[] parts = state.split("\\|");
         canvas.drawText("BERMUDA  /  OFFLINE BATTLE ROYALE", 18 * density, 27 * density, paint);
-        for (int i = 0; i < parts.length; i++) {
-            canvas.drawText(parts[i], 18 * density, (50 + i * 21) * density, paint);
+        int hudLine = 0;
+        boolean hitMarker = false;
+        for (String part : parts) {
+            if (part.startsWith("HIT,")) {
+                String[] hit = part.split(",");
+                if (hit.length >= 6) {
+                    try {
+                        int damage = Integer.parseInt(hit[1]);
+                        float x = Float.parseFloat(hit[2]) * w;
+                        float y = Float.parseFloat(hit[3]) * h;
+                        int alpha = Math.max(0, Math.min(255, Integer.parseInt(hit[4])));
+                        boolean eliminated = "1".equals(hit[5]);
+                        paint.setTextAlign(Paint.Align.CENTER);
+                        paint.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+                        paint.setTextSize((eliminated ? 27 : 24) * density);
+                        paint.setColor(eliminated ? 0xFFFF6B45 : 0xFFFFD84D);
+                        paint.setAlpha(alpha);
+                        paint.setShadowLayer(4 * density, 1, 2, Color.BLACK);
+                        canvas.drawText(String.valueOf(damage), x, y, paint);
+                        if (eliminated) {
+                            paint.setTextSize(11 * density);
+                            canvas.drawText("ELIMINATION", x, y + 15 * density, paint);
+                        }
+                        paint.setAlpha(255);
+                        paint.clearShadowLayer();
+                    } catch (NumberFormatException ignored) {
+                        // Ignore malformed or stale combat HUD packets.
+                    }
+                }
+                continue;
+            }
+            if ("HITMARK".equals(part)) {
+                hitMarker = true;
+                continue;
+            }
+            paint.setTextAlign(Paint.Align.LEFT);
+            canvas.drawText(part, 18 * density, (50 + hudLine * 21) * density, paint);
+            hudLine++;
         }
         paint.clearShadowLayer();
 
@@ -121,8 +157,8 @@ public final class HudOverlay extends View {
 
         // Center reticle.
         float cx = w * 0.50f, cy = h * 0.47f;
-        paint.setColor(0xF5FFFFFF);
-        paint.setStrokeWidth(2 * density);
+        paint.setColor(hitMarker ? 0xFFFFD84D : 0xF5FFFFFF);
+        paint.setStrokeWidth((hitMarker ? 2.5f : 2.0f) * density);
         canvas.drawLine(cx - 10 * density, cy, cx - 3 * density, cy, paint);
         canvas.drawLine(cx + 3 * density, cy, cx + 10 * density, cy, paint);
         canvas.drawLine(cx, cy - 10 * density, cx, cy - 3 * density, paint);

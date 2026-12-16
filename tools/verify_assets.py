@@ -68,6 +68,11 @@ for model, threshold in models.items():
     vertices, faces = check_obj(ASSETS / model, threshold)
     print(f"[asset-check] {model}: {vertices} vertices, {faces} triangles")
 
+map_text = (ASSETS / "models/map.obj").read_text(encoding="utf-8", errors="replace")
+for semantic_name in ("Terrain", "Building", "Water", "RockWall", "Stone_Bridge"):
+    if semantic_name not in map_text:
+        fail(f"converted map lost its semantic object group: {semantic_name}")
+
 if len(catalog.get("assets", {})) < 7:
     fail("asset catalog is incomplete")
-print("[asset-check] MTL links, UV indices, texture files and catalog: PASS")
+print("[asset-check] MTL links, UV indices, texture files, map collision groups and catalog: PASS")

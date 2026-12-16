@@ -168,7 +168,10 @@ def convert_map(zf):
         node=nodes[index]
         world=matmul(parent_matrix,node_matrix(node))
         raw_name=node.get("name") or ""
-        if raw_name and not raw_name.startswith(("Object_","Collada ","Sketchfab_","GLTF_")):
+        # Keep semantic parent names (Terrain, Building, Water, RockWall)
+        # when the glTF exporter inserts intermediate material/object nodes.
+        if raw_name and not raw_name.startswith(
+                ("Object_","Collada ","Sketchfab_","GLTF_","Material_")):
             own_name=raw_name
         else:
             own_name=parent_name

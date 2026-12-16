@@ -31,6 +31,8 @@ gradle = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
 for abi in ("armeabi-v7a", "arm64-v8a"):
     if abi not in gradle:
         fail(f"Android ABI not configured: {abi}")
+if "versionName '0.2.0'" not in gradle:
+    fail("Android version was not advanced to 0.2.0")
 
 manifest = (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
 if "android.permission.INTERNET" in manifest:
@@ -41,4 +43,14 @@ for source in ("GameEngine.cpp", "ObjLoader.cpp", "GameRules.cpp", "stb_image_im
     if source not in cmake:
         fail(f"native source is not part of CMake target: {source}")
 
-print("[project-check] Android project layout, offline manifest, both ABIs and asset files: PASS")
+engine = (ROOT / "engine/src/GameEngine.cpp").read_text(encoding="utf-8")
+for feature in ("kMapWorldSize=320.0f", "DrawAnimatedCharacter",
+                "DamagePopup", "velocity.y=6.2f", "HIT,%d"):
+    if feature not in engine:
+        fail(f"gameplay improvement missing: {feature}")
+
+hud = (ROOT / "app/src/main/java/com/khalilxmodz/battleroyale/HudOverlay.java").read_text(encoding="utf-8")
+if "ELIMINATION" not in hud or "hitMarker" not in hud:
+    fail("floating hit-damage HUD is not wired")
+
+print("[project-check] Android 32/64 ABI, world scale, movement animation, jump and hit HUD: PASS")
